@@ -63,6 +63,10 @@ data class GnssState(
 
     val hasPosition: Boolean get() = lat != null && lon != null && solution != SolutionType.NONE
 
+    /** Hay enlace, posición y datos recientes: la única condición con la que se puede registrar o guiar. */
+    fun hasLivePosition(now: Long): Boolean =
+        connection == ConnectionStatus.CONNECTED && hasPosition && !isStale(now)
+
     fun isStale(now: Long, timeoutMs: Long = 3000): Boolean =
         lastEpochMillis == 0L || now - lastEpochMillis > timeoutMs
 }
@@ -85,11 +89,13 @@ data class Epoch(
  * Integra las sentencias sueltas en un [GnssState]. Una "época" se cierra con cada GGA.
  * GST/GSA suelen llegar después de la GGA del mismo segundo, por lo que la precisión
  * asociada puede corresponder a la época anterior (desfase ≤ 1 época, irrelevante en estático).
+ * Si la GST deja de llegar, la precisión se descarta a los [GST_MAX_AGE_MS]: no se arrastra un valor viejo.
  * Clase pura (sin Android) para poder testearla en JVM.
  */
 class NmeaAggregator(private val clock: () -> Long = System::currentTimeMillis) {
     var state = GnssState()
         private set
+    private var lastGstAt: Long? = null
 
     /** @return la [Epoch] si la línea cerró una época con posición, si no null. */
     fun accept(line: String): Epoch? {
@@ -108,7 +114,7 @@ class NmeaAggregator(private val clock: () -> Long = System::currentTimeMillis) 
                 return null
             }
             is NmeaParser.Result.Ok -> {
-                state = state.copy(sentences = state.sentences + 1, format = "NMEA")
+                state = state.copy(sentences = state.sentences + 1, format = "NMEA", errorMessage = null)
                 return apply(r.sentence)
             }
         }
@@ -119,14 +125,15 @@ class NmeaAggregator(private val clock: () -> Long = System::currentTimeMillis) 
         state = state.copy(
             sentences = state.sentences + 1,
             format = "LLH",
+            errorMessage = null,
             lat = l.lat, lon = l.lon,
             altitudeMsl = null,          // LLH no trae cota sobre el geoide
             geoidSeparation = null,
             ellipsoidalHeightRaw = l.ellipsoidalHeight,
             solution = l.solution,
             satellites = l.satellites,
-            hrms = l.hrms ?: state.hrms,
-            vrms = l.vrms ?: state.vrms,
+            hrms = l.hrms,
+            vrms = l.vrms,
             diffAge = l.age,
             utc = l.utc,
             lastEpochMillis = now,
@@ -147,7 +154,10 @@ class NmeaAggregator(private val clock: () -> Long = System::currentTimeMillis) 
         when (s) {
             is NmeaParser.Gga -> {
                 val now = clock()
+                val gstFresh = lastGstAt?.let { now - it <= GST_MAX_AGE_MS } ?: false
                 state = state.copy(
+                    hrms = if (gstFresh) state.hrms else null,
+                    vrms = if (gstFresh) state.vrms else null,
                     lat = s.lat, lon = s.lon,
                     altitudeMsl = s.altitudeMsl,
                     geoidSeparation = s.geoidSeparation,
@@ -169,7 +179,10 @@ class NmeaAggregator(private val clock: () -> Long = System::currentTimeMillis) 
                     timeMillis = now,
                 )
             }
-            is NmeaParser.Gst -> state = state.copy(hrms = s.hrms ?: state.hrms, vrms = s.sigmaAlt ?: state.vrms)
+            is NmeaParser.Gst -> {
+                lastGstAt = clock()
+                state = state.copy(hrms = s.hrms, vrms = s.sigmaAlt)
+            }
             is NmeaParser.Gsa -> state = state.copy(
                 pdop = s.pdop ?: state.pdop,
                 vdop = s.vdop ?: state.vdop,
@@ -201,9 +214,14 @@ class NmeaAggregator(private val clock: () -> Long = System::currentTimeMillis) 
 
     fun setConnection(status: ConnectionStatus, label: String = state.connectionLabel, error: String? = null) {
         state = if (status == ConnectionStatus.DISCONNECTED || status == ConnectionStatus.CONNECTING) {
-            GnssState(connection = status, connectionLabel = label, errorMessage = error)
+            lastGstAt = null
+            // El motivo de la última caída sigue a la vista durante los reintentos, hasta que lleguen datos
+            val kept = state.errorMessage.takeIf { status == ConnectionStatus.CONNECTING }
+            GnssState(connection = status, connectionLabel = label, errorMessage = error ?: kept)
         } else {
-            state.copy(connection = status, connectionLabel = label, errorMessage = error)
+            state.copy(connection = status, connectionLabel = label, errorMessage = error ?: state.errorMessage)
         }
     }
 }
+
+private const val GST_MAX_AGE_MS = 3000L

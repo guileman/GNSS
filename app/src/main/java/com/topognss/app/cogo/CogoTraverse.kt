@@ -52,7 +52,8 @@ fun adjustTraverse(start: P3, legs: List<TraverseLeg>, knownEnd: P3): TraverseAd
         cumulative += legs[i].distance
         val f = if (perimeter > 1e-9) cumulative / perimeter else 1.0
         val r3 = raw[i]
-        val z = start.z?.let { sz -> knownEnd.z?.let { ez -> sz + (ez - sz) * f } } ?: start.z ?: knownEnd.z
+        // Con azimut y distancia no se conoce la altura de los vértices: solo el de cierre tiene cota
+        val z = if (i == legs.lastIndex) knownEnd.z else null
         vertices.add(
             AdjustedVertex(
                 name = legs[i].name,

@@ -7,7 +7,7 @@
     .leg { font-size: 12px; fill: #555; }
   </style>
   <rect width="560" height="320" fill="#ffffff"/>
-  <text x="20" y="26" font-size="16" font-weight="bold">Intersección y resección (Tienstra)</text>
+  <text x="20" y="26" font-size="16" font-weight="bold">Intersección y resección</text>
 
   <!-- Left: intersection by two azimuths -->
   <g>

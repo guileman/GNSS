@@ -101,7 +101,7 @@ object Cogo {
 
     fun midpoint(a: P3, b: P3) = P3(
         (a.e + b.e) / 2, (a.n + b.n) / 2,
-        if (a.z != null && b.z != null) (a.z + b.z) / 2 else a.z ?: b.z,
+        if (a.z != null && b.z != null) (a.z + b.z) / 2 else null,
     )
 
     /**
@@ -123,7 +123,8 @@ object Cogo {
     /**
      * Estación y desplazamiento respecto de la línea A→B:
      * [station] = distancia a lo largo de la línea desde A, [offset] = perpendicular (+ derecha, − izquierda
-     * mirando de A hacia B). La cota se interpola linealmente sobre la línea.
+     * mirando de A hacia B). La cota se interpola linealmente sobre la línea
+     * (sin cota si falta la de A o la de B).
      */
     fun stationOffset(a: P3, b: P3, station: Double, offset: Double): P3 {
         val l = horizontalDistance(a, b)
@@ -131,7 +132,7 @@ object Cogo {
         val ue = (b.e - a.e) / l; val un = (b.n - a.n) / l
         // Normal derecha = dirección rotada -90°: (un, -ue). Ej.: línea al Norte (0,1) → derecha = Este (1,0).
         val re = un; val rn = -ue
-        val z = if (a.z != null && b.z != null) a.z + (b.z - a.z) * station / l else a.z
+        val z = if (a.z != null && b.z != null) a.z + (b.z - a.z) * station / l else null
         return P3(a.e + ue * station + re * offset, a.n + un * station + rn * offset, z)
     }
 

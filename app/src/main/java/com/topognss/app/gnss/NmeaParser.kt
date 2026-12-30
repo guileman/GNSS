@@ -66,8 +66,8 @@ object NmeaParser {
             val expected = csText.toIntOrNull(16) ?: return Result.Invalid("checksum ilegible")
             if (checksum(body) != expected) return Result.Invalid("checksum incorrecto")
         } else {
-            // Algunos equipos/emuladores omiten el checksum: se acepta, pero solo si la trama parece sana.
-            body = line.substring(1)
+            // Sin checksum no se puede distinguir una trama sana de una cortada (una cota 26.123 truncada se lee 2)
+            return Result.Invalid("sin checksum")
         }
 
         val f = body.split(',')

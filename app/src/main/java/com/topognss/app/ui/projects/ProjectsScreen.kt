@@ -144,8 +144,8 @@ private fun ProjectDialog(
     var type by remember { mutableStateOf(initial?.crs()?.type ?: CrsType.POSGAR_GK) }
     var zone by remember { mutableStateOf((initial?.zone ?: 5).toString()) }
     var south by remember { mutableStateOf(initial?.south ?: true) }
-    var oLat by remember { mutableStateOf(initial?.originLat?.toString() ?: "") }
-    var oLon by remember { mutableStateOf(initial?.originLon?.toString() ?: "") }
+    var oLat by remember { mutableStateOf(initial?.takeIf { it.crs().type == CrsType.LOCAL_TM }?.originLat?.toString() ?: "") }
+    var oLon by remember { mutableStateOf(initial?.takeIf { it.crs().type == CrsType.LOCAL_TM }?.originLon?.toString() ?: "") }
     var circ by remember { mutableStateOf(initial?.catastroCircunscripcion ?: "") }
     var secc by remember { mutableStateOf(initial?.catastroSeccion ?: "") }
     var mzCh by remember { mutableStateOf(initial?.catastroManzanaOChacra ?: "") }
@@ -162,11 +162,32 @@ private fun ProjectDialog(
         }
     }
 
+    /** Al cambiar de sistema, la zona anterior no sirve: se toma la de la posición del receptor o la usual en Santa Fe. */
+    fun selectType(t: CrsType) {
+        if (t == type) return
+        type = t
+        south = true
+        when (t) {
+            CrsType.UTM -> zone = "20"
+            CrsType.POSGAR_GK -> zone = "5"
+            CrsType.LOCAL_TM -> { }
+        }
+        autoFromGnss()
+    }
+
     val zoneInt = zone.toIntOrNull()
+    // Zona que corresponde a donde está el receptor, si no es la elegida (en el borde de una faja puede ser a propósito)
+    val expectedZone = gnssLatLon?.let { (_, lon) ->
+        when (type) {
+            CrsType.UTM -> ProjectCrs.utmZoneFor(lon)
+            CrsType.POSGAR_GK -> ProjectCrs.posgarFajaFor(lon)
+            CrsType.LOCAL_TM -> null
+        }
+    }?.takeIf { it != zoneInt }
     val valid = name.isNotBlank() && when (type) {
         CrsType.UTM -> zoneInt != null && zoneInt in 1..60
         CrsType.POSGAR_GK -> zoneInt != null && zoneInt in 1..7
-        CrsType.LOCAL_TM -> parseNum(oLat) != null && parseNum(oLon) != null
+        CrsType.LOCAL_TM -> (parseNum(oLat) ?: 999.0) in -90.0..90.0 && (parseNum(oLon) ?: 999.0) in -180.0..180.0
     }
 
     AlertDialog(
@@ -178,8 +199,8 @@ private fun ProjectDialog(
                 OutlinedTextField(desc, { desc = it }, label = { Text("Descripción", maxLines = 1) })
                 Text("Sistema de coordenadas", style = MaterialTheme.typography.titleSmall)
                 CrsType.entries.forEach { t ->
-                    Row(Modifier.fillMaxWidth().clickable { type = t }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = type == t, onClick = { type = t })
+                    Row(Modifier.fillMaxWidth().clickable { selectType(t) }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = type == t, onClick = { selectType(t) })
                         Text(t.label)
                     }
                 }
@@ -196,6 +217,15 @@ private fun ProjectDialog(
                         Text("k0 = 1, E/N falsos = 10 000 m. Las distancias planas ≈ distancias reales en la obra.",
                             style = MaterialTheme.typography.bodySmall)
                     }
+                }
+                if (type == CrsType.UTM && zoneInt != null) {
+                    Text("Meridiano central ${zoneInt * 6 - 183}°", style = MaterialTheme.typography.bodySmall)
+                }
+                expectedZone?.let {
+                    Text(
+                        "El receptor está en la ${if (type == CrsType.UTM) "zona" else "faja"} $it.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    )
                 }
                 OutlinedButton(onClick = { autoFromGnss() }, enabled = gnssLatLon != null) {
                     Text(if (gnssLatLon != null) "Completar con posición del receptor" else "Sin posición del receptor")

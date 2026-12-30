@@ -36,7 +36,7 @@ data class StakeoutRow(
 )
 
 private val NOTE_REGEX = Regex(
-    """Replanteo de (.+?): dN=(-?[\d.]+) dE=(-?[\d.]+) dist=(-?[\d.]+) dH=(-?[\d.]+)"""
+    """Replanteo de (.+?): dN=(-?[\d.]+) dE=(-?[\d.]+) dist=(-?[\d.]+) dH=(-?[\d.]+|—)"""
 )
 
 /** Interpreta la nota de un punto replanteado; si no matchea el formato esperado, deja los residuos en null. */

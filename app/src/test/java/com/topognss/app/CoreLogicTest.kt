@@ -107,7 +107,7 @@ class CoreLogicTest {
 
     @Test fun llhFloatAndGarbage() {
         val agg = NmeaAggregator { 0L }
-        val e = agg.accept("2026/10/24 20:44:05.000 -32.9 -64.1 520.0 2 18 0.05 0.05 0.10")
+        val e = agg.accept("2026/10/24 20:44:05.000 -32.900000000 -64.100000000 520.0000 2 18 0.0500 0.0500 0.1000 0.0000 0.0000 0.0000 1.00 2.0")
         assertEquals(SolutionType.FLOAT, e!!.solution)
         assertNull(agg.accept("hola mundo"))
     }

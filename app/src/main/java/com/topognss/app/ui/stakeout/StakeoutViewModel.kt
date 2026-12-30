@@ -15,7 +15,6 @@ import com.topognss.app.data.PointEntity
 import com.topognss.app.data.PointKind
 import com.topognss.app.data.crs
 import com.topognss.app.geo.LocalGeodesy
-import com.topognss.app.gnss.ConnectionStatus
 import com.topognss.app.gnss.GnssState
 import com.topognss.app.sensors.CompassReading
 import com.topognss.app.sensors.FusedHeading
@@ -49,10 +48,10 @@ data class StakeNav(
     val cutFill: Double?,
 )
 
-fun computeNav(s: GnssState, target: PointEntity, heading: Float?, antennaHeight: Double): StakeNav? {
+fun computeNav(s: GnssState, target: PointEntity, heading: Float?, antennaHeight: Double, now: Long): StakeNav? {
+    if (!s.hasLivePosition(now)) return null
     val lat = s.lat ?: return null
     val lon = s.lon ?: return null
-    if (s.connection != ConnectionStatus.CONNECTED) return null
     val d = LocalGeodesy.delta(lat, lon, target.lat, target.lon)
     val rel = heading?.let { normalize180(d.azimuthDeg - it) }
     val rad = rel?.let { Math.toRadians(it) }
@@ -126,6 +125,7 @@ class StakeoutViewModel(app: Application) : AndroidViewModel(app) {
     /** Guarda la posición actual como punto replanteado sobre el eje, con la estación y el desvío. */
     fun recordAlignment(all: List<PointEntity>, s: GnssState) {
         val proj = project.value ?: return
+        if (!s.hasLivePosition(System.currentTimeMillis())) { message = "Sin posición actual del receptor: no se registró"; return }
         val fix = alignmentFix(all, s) ?: run { message = "Sin posición o eje incompleto"; return }
         if (s.lat == null || s.lon == null) { message = "Sin posición"; return }
         viewModelScope.launch {
@@ -140,7 +140,12 @@ class StakeoutViewModel(app: Application) : AndroidViewModel(app) {
                 hrms = s.hrms, vrms = s.vrms, pdop = s.pdop, satellites = s.satellites,
                 solution = s.solution.label, epochs = 1,
                 note = "Replanteo de eje: estación ${fix.station.f(3)} m, desvío ${fix.offset.f(3)} m " +
-                    "(${if (fix.offset >= 0) "derecha" else "izquierda"})",
+                    "(${if (fix.offset >= 0) "derecha" else "izquierda"})" +
+                    when {
+                        fix.beyond < 0 -> ", ${(-fix.beyond).f(3)} m antes del inicio"
+                        fix.beyond > 0 -> ", ${fix.beyond.f(3)} m después del final"
+                        else -> ""
+                    },
             )
             runCatching { repo.insertGeographic(proj, pt) }
                 .onSuccess { message = "✔ Registrado $name (est. ${fix.station.f(2)} m)" }
@@ -170,7 +175,9 @@ class StakeoutViewModel(app: Application) : AndroidViewModel(app) {
         val proj = project.value ?: return
         val t = target.value ?: return
         val s = gnss.value
-        if (nav == null || s.lat == null || s.lon == null) { message = "Sin posición"; return }
+        if (nav == null || s.lat == null || s.lon == null || !s.hasLivePosition(System.currentTimeMillis())) {
+            message = "Sin posición actual del receptor: no se registró"; return
+        }
         val antH = prefs.antennaHeight.toDouble()
         viewModelScope.launch {
             var name = "${t.name}_R"

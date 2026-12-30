@@ -11,6 +11,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -63,7 +64,8 @@ internal fun pump(input: InputStream, onLine: (String) -> Unit) {
     var bytes = 0L
     val start = System.currentTimeMillis()
     val preview = StringBuilder()
-    val splitter = NmeaLineSplitter { sentences++; onLine(it) }
+    val guard = FormatGuard()
+    val splitter = NmeaLineSplitter { guard.check(it); sentences++; onLine(it) }
     val buf = ByteArray(4096)
     while (true) {
         val n = input.read(buf)
@@ -176,6 +178,8 @@ class TcpClientTransport(
     private val port: Int,
     private val cm: ConnectivityManager?,
     networkName: String? = null,
+    /** IP escrita a mano: el receptor puede estar en otra red (un router, o la zona Wi-Fi del propio teléfono). */
+    private val manualHost: Boolean = false,
 ) : GnssTransport {
     override val label = if (networkName != null) "Wi-Fi · $networkName" else "TCP cliente · $host:$port"
     @Volatile private var socket: Socket? = null
@@ -208,6 +212,15 @@ class TcpClientTransport(
         return found ?: findWifiNetwork(c)
     }
 
+    /** true si [host] está en la subred de la red Wi-Fi activa (si no, puede estar en la zona Wi-Fi del teléfono). */
+    @Suppress("DEPRECATION")
+    private fun hostIsOnWifi(): Boolean = runCatching {
+        val c = cm ?: return false
+        val ip = InetAddress.getByName(host)
+        val net = findWifiNetwork(c) ?: return false
+        c.getLinkProperties(net)?.routes.orEmpty().any { !it.isDefaultRoute && it.matches(ip) }
+    }.getOrDefault(false)
+
     private fun releaseWifi() {
         val cb = netCallback ?: return
         netCallback = null
@@ -215,7 +228,8 @@ class TcpClientTransport(
     }
 
     override fun run(onConnected: () -> Unit, onLine: (String) -> Unit) {
-        val net = acquireWifi()
+        // Si el teléfono comparte su Internet con el receptor no hay red Wi-Fi que pedir: Android enruta solo
+        val net = if (manualHost && !hostIsOnWifi()) null else acquireWifi()
         val s = Socket()
         socket = s
         net?.let { runCatching { it.bindSocket(s) } }

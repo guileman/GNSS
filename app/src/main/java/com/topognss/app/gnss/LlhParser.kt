@@ -30,10 +30,28 @@ object LlhParser {
     /** true si la línea tiene pinta de LLH (empieza con fecha AAAA/MM/DD). */
     fun looksLike(line: CharSequence): Boolean = start.containsMatchIn(line)
 
+    private val spaces = Regex("\\s+")
+
+    /**
+     * XYZ y ENU de RTKLIB/Emlid empiezan igual que LLH (fecha, hora y tres números), pero son metros con 4
+     * decimales; las latitudes y longitudes llevan 9. Sin esta distinción, un ENU corto pasa por lat/lon.
+     */
+    fun isMetric(line: String): Boolean {
+        if (!looksLike(line)) return false
+        val f = line.trim().split(spaces)
+        return f.size > 4 && f.subList(2, 4).all { it.toDoubleOrNull() != null && decimals(it) < MIN_DEGREE_DECIMALS }
+    }
+
+    private fun decimals(s: String) = s.substringAfter('.', "").length
+    private const val MIN_DEGREE_DECIMALS = 7
+    /** Hasta σU más un campo: garantiza que ningún valor usado quedó cortado (LLH no trae checksum). */
+    private const val MIN_FIELDS = 11
+
     fun parse(line: String): Llh? {
         if (!looksLike(line)) return null
-        val f = line.trim().split(Regex("\\s+"))
-        if (f.size < 6) return null
+        val f = line.trim().split(spaces)
+        if (f.size < MIN_FIELDS) return null
+        if (decimals(f[2]) < MIN_DEGREE_DECIMALS || decimals(f[3]) < MIN_DEGREE_DECIMALS) return null
         val lat = f[2].toDoubleOrNull() ?: return null
         val lon = f[3].toDoubleOrNull() ?: return null
         if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return null

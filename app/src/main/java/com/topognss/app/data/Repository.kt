@@ -169,6 +169,7 @@ class AppPrefs(context: Context) {
     var surveySeconds: Int
         get() = sp.getInt("survey_seconds", 10)
         set(v) = sp.edit().putInt("survey_seconds", v).apply()
+    /** Límites de precisión en metros; 0 = sin filtro. */
     var surveyMaxHrms: Float
         get() = sp.getFloat("maxHrms", 0.02f)
         set(v) = sp.edit().putFloat("maxHrms", v).apply()
