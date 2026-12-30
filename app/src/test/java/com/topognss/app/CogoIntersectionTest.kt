@@ -4,7 +4,7 @@ import com.topognss.app.cogo.Cogo
 import com.topognss.app.cogo.P3
 import com.topognss.app.cogo.intersectionByAzimuths
 import com.topognss.app.cogo.intersectionByDistances
-import com.topognss.app.cogo.resectionTienstra
+import com.topognss.app.cogo.resectionThreePoints
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -60,7 +60,7 @@ class CogoIntersectionTest {
     }
 
     @Test
-    fun tienstraResectionRecoversKnownPoint() {
+    fun resectionRecoversKnownPoint() {
         // p1, p2, p3 deben darse en el orden en que aparecen EN SENTIDO HORARIO vistos desde el
         // punto desconocido (así es como se observan con un total station, girando el círculo
         // horizontal siempre en el mismo sentido).
@@ -73,14 +73,14 @@ class CogoIntersectionTest {
         val azTo3 = Cogo.azimuth(unknown, p3)
         val angle12 = ((azTo2 - azTo1) % 360 + 360) % 360
         val angle23 = ((azTo3 - azTo2) % 360 + 360) % 360
-        val result = resectionTienstra(p1, p2, p3, angle12, angle23)
+        val result = resectionThreePoints(p1, p2, p3, angle12, angle23)
         assertNotNull(result)
         assertEquals(unknown.e, result!!.e, 1e-3)
         assertEquals(unknown.n, result.n, 1e-3)
     }
 
     @Test
-    fun tienstraResectionWorksForDifferentStationPosition() {
+    fun resectionWorksForDifferentStationPosition() {
         // Igual que antes: orden horario visto desde el punto desconocido.
         val p1 = P3(10.0, 5.0)
         val p2 = P3(60.0, 90.0)
@@ -91,7 +91,7 @@ class CogoIntersectionTest {
         val azTo3 = Cogo.azimuth(unknown, p3)
         val angle12 = ((azTo2 - azTo1) % 360 + 360) % 360
         val angle23 = ((azTo3 - azTo2) % 360 + 360) % 360
-        val result = resectionTienstra(p1, p2, p3, angle12, angle23)
+        val result = resectionThreePoints(p1, p2, p3, angle12, angle23)
         assertNotNull(result)
         assertEquals(unknown.e, result!!.e, 1e-3)
         assertEquals(unknown.n, result.n, 1e-3)

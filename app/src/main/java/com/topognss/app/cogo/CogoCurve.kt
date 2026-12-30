@@ -50,7 +50,7 @@ data class HorizontalCurve(
 
     /**
      * Punto sobre el arco a la distancia [arcLength] desde PC (0 = PC, [length] = PT).
-     * La cota (si la hay) se interpola linealmente con el desarrollo del arco.
+     * Solo el PC lleva cota: la curva es horizontal y no define la rasante del resto de los puntos.
      */
     fun pointAt(arcLength: Double): P3 {
         require(arcLength >= 0) { "La distancia de arco no puede ser negativa" }
@@ -61,11 +61,8 @@ data class HorizontalCurve(
         val az = Math.toRadians(tangentAzimuthDeg)
         val e = pc.e + localForward * sin(az) + signedRight * cos(az)
         val n = pc.n + localForward * cos(az) - signedRight * sin(az)
-        val z = pc.z?.let { z0 -> if (length > 1e-9) z0 + (ptZOffset() ?: 0.0) * (arcLength / length) else z0 }
-        return P3(e, n, z)
+        return P3(e, n, if (arcLength == 0.0) pc.z else null)
     }
-
-    private fun ptZOffset(): Double? = null // la cota de PT se maneja aparte si se conoce; ver curveStakeout()
 
     /** Azimut de la tangente a la curva en el punto situado a [arcLength] de PC (dirección de avance). */
     fun tangentAzimuthAt(arcLength: Double): Double {

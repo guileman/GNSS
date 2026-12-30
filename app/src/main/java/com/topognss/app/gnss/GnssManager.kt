@@ -74,12 +74,12 @@ class GnssManager {
                         onConnected = {
                             // Si el usuario desconectó mientras se abría el enlace, se aborta (no queda una conexión "fantasma")
                             if (transport !== t) throw IOException("Cancelado")
-                            backoff = 1000L
                             connectedAt.set(System.currentTimeMillis())
                             publishConnection(ConnectionStatus.CONNECTED, t.label)
                         },
                         onLine = { line ->
                             if (transport !== t) throw IOException("Cancelado")
+                            backoff = 1000L // recién con datos: un enlace que abre y no entrega nada sigue espaciando reintentos
                             onLine(line)
                         },
                     )

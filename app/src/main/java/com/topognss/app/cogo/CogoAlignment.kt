@@ -4,56 +4,58 @@ import kotlin.math.abs
 
 /**
  * Posición de un punto respecto de un eje/alineación (polilínea abierta): [station] = distancia
- * acumulada desde el inicio del eje hasta el pie de la perpendicular, [offset] = desvío lateral
- * (+ derecha, − izquierda mirando en el sentido de avance del tramo), [point] = el pie de la
- * perpendicular sobre el eje, [segmentIndex] = tramo del eje donde cae.
+ * acumulada desde el inicio del eje hasta el punto más cercano del eje, [offset] = desvío lateral
+ * (+ derecha, − izquierda mirando en el sentido de avance), [point] = el punto más cercano del eje,
+ * [segmentIndex] = tramo del eje donde cae. [beyond] = cuánto falta para el inicio (negativo) o cuánto
+ * se pasó del final (positivo), medido a lo largo del primer/último tramo; 0 dentro del eje.
  */
-data class AlignmentFix(val station: Double, val offset: Double, val point: P3, val segmentIndex: Int)
+data class AlignmentFix(
+    val station: Double,
+    val offset: Double,
+    val point: P3,
+    val segmentIndex: Int,
+    val beyond: Double = 0.0,
+)
 
 /**
  * Punto más cercano de [p] sobre el eje [path] (polilínea de 2+ puntos), para el replanteo
- * continuo de ejes/alineaciones (caminar sobre una polilínea, p. ej. un eje de cañería o un
- * cordón). Devuelve la estación (acumulada desde el inicio del eje) y el desvío lateral del
- * tramo más cercano cuyo pie de perpendicular cae efectivamente dentro de ese tramo; si [p] queda
- * más allá de ambos extremos del eje, usa el extremo más cercano (estación 0 o longitud total),
- * con el desvío (lateral + lo que sobra en el eje) como distancia directa al extremo.
- * Devuelve null si el eje tiene menos de 2 puntos.
+ * continuo de ejes/alineaciones (caminar sobre una polilínea, p. ej. un eje de cañería o un cordón).
+ *
+ * Del lado exterior de un quiebre ningún tramo tiene pie de perpendicular: ahí el punto más cercano es
+ * el propio vértice, y el desvío es la distancia a él. Antes del inicio o después del final, el desvío
+ * sigue siendo lateral a la prolongación del tramo y la distancia sobrante va en [AlignmentFix.beyond].
+ * Devuelve null si el eje tiene menos de 2 puntos distintos.
  */
 fun nearestOnPolyline(path: List<P3>, p: P3): AlignmentFix? {
-    if (path.size < 2) return null
-
+    val legs = (0 until path.size - 1).filter { Cogo.horizontalDistance(path[it], path[it + 1]) > 1e-9 }
     var cumulative = 0.0
     var best: AlignmentFix? = null
     var bestDist = Double.MAX_VALUE
 
-    for (i in 0 until path.size - 1) {
+    for ((k, i) in legs.withIndex()) {
         val a = path[i]; val b = path[i + 1]
-        val segLen = Cogo.horizontalDistance(a, b)
-        if (segLen > 1e-9) {
-            val (sRaw, offset) = Cogo.inverseStationOffset(a, b, p)
-            if (sRaw in 0.0..segLen) {
-                val dist = abs(offset)
-                if (dist < bestDist) {
-                    bestDist = dist
-                    val point = Cogo.stationOffset(a, b, sRaw, 0.0)
-                    best = AlignmentFix(cumulative + sRaw, offset, point, i)
+        val len = Cogo.horizontalDistance(a, b)
+        val (along, lateral) = Cogo.inverseStationOffset(a, b, p)
+        val s = along.coerceIn(0.0, len)
+        val foot = Cogo.stationOffset(a, b, s, 0.0)
+        val dist = Cogo.horizontalDistance(foot, p)
+        if (dist < bestDist - 1e-9) {
+            bestDist = dist
+            best = when {
+                along < 0 && k == 0 -> AlignmentFix(0.0, lateral, foot, i, beyond = along)
+                along > len && k == legs.lastIndex -> AlignmentFix(cumulative + len, lateral, foot, i, beyond = along - len)
+                along > len -> {
+                    // Exterior del quiebre: queda del lado contrario al que gira el eje
+                    val turn = Cogo.inverseStationOffset(a, b, path[legs[k + 1] + 1]).second
+                    val side = if (abs(turn) > 1e-9) -turn else lateral
+                    AlignmentFix(cumulative + len, if (side < 0) -dist else dist, foot, i)
                 }
+                else -> AlignmentFix(cumulative + s, lateral, foot, i)
             }
         }
-        cumulative += segLen
+        cumulative += len
     }
-
-    if (best != null) return best
-
-    // p queda más allá de ambos extremos del eje: usar el extremo más cercano.
-    val distToStart = Cogo.horizontalDistance(path.first(), p)
-    val distToEnd = Cogo.horizontalDistance(path.last(), p)
-    val totalLength = (0 until path.size - 1).sumOf { Cogo.horizontalDistance(path[it], path[it + 1]) }
-    return if (distToStart <= distToEnd) {
-        AlignmentFix(0.0, distToStart, path.first(), 0)
-    } else {
-        AlignmentFix(totalLength, distToEnd, path.last(), path.size - 2)
-    }
+    return best
 }
 
 /** Longitud total de un eje/polilínea. */

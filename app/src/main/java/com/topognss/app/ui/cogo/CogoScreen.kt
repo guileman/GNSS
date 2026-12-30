@@ -86,7 +86,7 @@ import com.topognss.app.cogo.formatDms
 import com.topognss.app.cogo.intersectionByAzimuths
 import com.topognss.app.cogo.intersectionByDistances
 import com.topognss.app.cogo.netArea
-import com.topognss.app.cogo.resectionTienstra
+import com.topognss.app.cogo.resectionThreePoints
 import com.topognss.app.data.PointEntity
 import com.topognss.app.data.PointKind
 import com.topognss.app.data.ReportBlockEntity
@@ -265,7 +265,7 @@ class CogoViewModel(app: Application) : AndroidViewModel(app) {
     var distFromB by mutableStateOf("")
     var intersectionRight by mutableStateOf(true)
 
-    // --- Resección de 3 puntos (Tienstra) ---
+    // --- Resección de 3 puntos ---
     var angleP1P2 by mutableStateOf("")
     var angleP2P3 by mutableStateOf("")
     var resectionName by mutableStateOf("")
@@ -275,15 +275,15 @@ class CogoViewModel(app: Application) : AndroidViewModel(app) {
         require(sel.size >= 3) { "Seleccioná los 3 puntos conocidos, en el orden en que los observás girando el instrumento en sentido horario" }
         val a1 = parseNum(angleP1P2) ?: error("Ingresá el ángulo P1–P–P2")
         val a2 = parseNum(angleP2P3) ?: error("Ingresá el ángulo P2–P–P3")
-        resectionTienstra(sel[0].toP3(), sel[1].toP3(), sel[2].toP3(), a1, a2)
-            ?: error("Configuración inválida (¿ángulos mal medidos o punto sobre el círculo de los 3 conocidos?)")
+        resectionThreePoints(sel[0].toP3(), sel[1].toP3(), sel[2].toP3(), a1, a2)
+            ?: error("Sin solución confiable: revisá los ángulos y el orden horario. Si están bien, la estación está sobre el círculo que pasa por los 3 conocidos (o muy cerca): elegí otro punto conocido")
     }
 
     fun createResection(sel: List<PointEntity>) = viewModelScope.launch {
         val proj = project.value ?: return@launch
         val p = resectionResult(sel).getOrElse { resectionMessage = it.message; return@launch }
         val name = resectionName.trim().ifEmpty { repo.nextName(proj.id, "C") }
-        val note = "Resección (Tienstra) desde ${sel[0].name}, ${sel[1].name}, ${sel[2].name}"
+        val note = "Resección desde ${sel[0].name}, ${sel[1].name}, ${sel[2].name}"
         runCatching { repo.insertPlane(proj, name, "", p, PointKind.COGO, note) }
             .onSuccess { resectionMessage = "✔ $name creado"; resectionName = repo.nextName(proj.id, "C") }
             .onFailure { resectionMessage = "Error: ${it.message} (¿nombre repetido?)" }
@@ -370,7 +370,7 @@ class CogoViewModel(app: Application) : AndroidViewModel(app) {
             CreateMethod.INTERSECTION_AZ -> {
                 val az1 = parseNum(azimuthFromA) ?: error("Ingresá el azimut observado desde $a")
                 val az2 = parseNum(azimuthFromB) ?: error("Ingresá el azimut observado desde $b")
-                intersectionByAzimuths(a, az1, b, az2) ?: error("Las visuales son paralelas: no se cruzan")
+                intersectionByAzimuths(a, az1, b, az2) ?: error("Las visuales no se cruzan hacia adelante (son paralelas o divergen): revisá los azimuts")
             }
             CreateMethod.INTERSECTION_DIST -> {
                 val d1 = parseNum(distFromA) ?: error("Ingresá la distancia desde $a")
@@ -820,7 +820,7 @@ private fun CreatePanel(sel: List<PointEntity>, vm: CogoViewModel) {
     val a = sel.getOrNull(0)?.name ?: "A"
     val b = sel.getOrNull(1)?.name ?: "B"
     when (vm.method) {
-        CreateMethod.MIDPOINT -> Text("Punto medio exacto entre $a y $b (E, N y cota promediados).")
+        CreateMethod.MIDPOINT -> Text("Punto medio exacto entre $a y $b (E, N y cota promediados; sin cota si falta alguna).")
         CreateMethod.EXTEND -> {
             Text("Nuevo punto sobre la alineación $a→$b, a la distancia indicada medida desde $b (negativa = hacia $a).")
             NumberField(vm.distance, { vm.distance = it }, "Distancia desde $b", suffix = "m")
@@ -903,7 +903,7 @@ private fun CreatePanel(sel: List<PointEntity>, vm: CogoViewModel) {
 }
 
 /**
- * Resección de 3 puntos (problema de Pothenot, método de Tienstra): "estación libre" con
+ * Resección de 3 puntos (problema de Pothenot): "estación libre" con
  * un total station, sin necesidad de medir distancias, solo los dos ángulos horizontales
  * entre los 3 puntos conocidos vistos desde la estación.
  */

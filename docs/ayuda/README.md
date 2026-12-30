@@ -177,8 +177,8 @@ se mide un **ángulo y un radio** desde el punto de la estación:
 **5 · Intersección (azimutes).** Para un punto al que no se puede llegar o medir directo: se
 observa su dirección desde A y desde B, y la app calcula dónde se cruzan las dos visuales. Se
 ingresa el **azimut** desde A y el azimut desde B, en grados decimales (contado desde el norte en
-sentido horario). Si las visuales son paralelas avisa que no se cruzan. La cota es el promedio de A
-y B.
+sentido horario). Si las visuales son paralelas o divergen avisa que no se cruzan. El punto queda
+sin cota: las direcciones horizontales no dan altura.
 
 *Ejemplo.* A = (0, 0), B = (100, 0), azimut desde A 45° y desde B 315° dan **E 50, N 50**.
 
@@ -186,6 +186,7 @@ y B.
 (medidas con cinta o con distanciómetro). Hay **dos soluciones**, una a cada lado de la línea A-B;
 con los botones *Izquierda / Derecha* (mirando de A a B) se elige cuál. Si las dos distancias no
 alcanzan a «cerrar» sobre la base A-B (son muy cortas o muy largas), avisa que son incompatibles.
+El punto queda sin cota.
 
 *Ejemplo.* A = (0, 0), B = (100, 0) y 70,711 m desde cada uno: a la derecha queda en **E 50, N −50**
 y a la izquierda en **E 50, N 50**.
@@ -215,10 +216,12 @@ pueden guardar como puntos COGO del proyecto.
   punto buscado (con una cinta o una visual estadimétrica, por ejemplo); hay dos soluciones
   posibles (a la derecha o a la izquierda de la línea entre los dos puntos conocidos) y se elige
   cuál usar.
-- **Resección (problema de Pothenot, método de Tienstra)**: parado en un punto cuya posición no
+- **Resección (problema de Pothenot)**: parado en un punto cuya posición no
   se conoce, se observan los ángulos hacia 3 puntos conocidos (dados en orden horario como se ven
   desde la estación) y la app calcula la posición de la estación. Útil para instalarse en un punto
   cualquiera sin necesidad de GNSS en ese instante, siempre que haya 3 referencias visibles.
+  Si la estación está sobre el círculo que pasa por los 3 puntos, o muy cerca, la app lo avisa y no
+  da resultado: ahí un error mínimo de ángulo mueve la posición varios metros. El punto queda sin cota.
 
 ### Curvas horizontales
 
@@ -278,7 +281,8 @@ Elegís un punto "a replantear" como objetivo y la app muestra la distancia que 
 avanzar/retroceder y a la derecha/izquierda, el corte o relleno en cota, y una flecha que rota
 según la orientación del teléfono (brújula por vector de rotación + declinación magnética WMM,
 fusionada con el rumbo del GNSS al caminar). Dentro de la tolerancia elegida (2/5/10 cm) avisa con
-sonido y vibración.
+sonido y vibración, solo con solución **FIX**. Para registrar sin FIX pide confirmación, y sin datos
+actuales del receptor no registra.
 
 ### Modo Eje
 
@@ -288,7 +292,8 @@ Para replantear una alineación completa (una cañería, un cordón, un eje de c
 punto suelto: se elige una polilínea de puntos (el eje) y la app muestra en todo momento la
 **estación** (distancia acumulada desde el inicio del eje hasta el pie de la perpendicular más
 cercana a la posición actual) y el **desvío lateral** (derecha/izquierda) respecto de ese eje,
-para ir corrigiendo la trayectoria mientras se camina sobre él.
+para ir corrigiendo la trayectoria mientras se camina sobre él. Fuera de los extremos indica cuánto
+falta para el inicio o cuánto se pasó del final.
 
 ## Plomada virtual
 

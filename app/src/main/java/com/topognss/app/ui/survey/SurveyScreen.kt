@@ -124,8 +124,8 @@ class SurveyViewModel(app: Application) : AndroidViewModel(app) {
     var epochs by mutableStateOf(prefs.surveyEpochs)
     var byTime by mutableStateOf(prefs.surveyByTime)
     var seconds by mutableStateOf(prefs.surveySeconds)
-    var maxHrms by mutableStateOf(prefs.surveyMaxHrms.toString())
-    var maxVrms by mutableStateOf(prefs.surveyMaxVrms.toString())
+    var maxHrms by mutableStateOf(limitText(prefs.surveyMaxHrms))
+    var maxVrms by mutableStateOf(limitText(prefs.surveyMaxVrms))
     var requireFix by mutableStateOf(prefs.surveyRequireFix)
     var antennaHeight by mutableStateOf(prefs.antennaHeight.toString())
     var name by mutableStateOf("")
@@ -153,12 +153,38 @@ class SurveyViewModel(app: Application) : AndroidViewModel(app) {
         refreshName(p)
     }
 
+    private fun limitText(v: Float) = if (v > 0f) v.toString() else ""
+
+    /** Descarta lo editado en el diálogo y vuelve a lo guardado. */
+    fun reloadSettings() {
+        epochs = prefs.surveyEpochs
+        byTime = prefs.surveyByTime
+        seconds = prefs.surveySeconds
+        maxHrms = limitText(prefs.surveyMaxHrms)
+        maxVrms = limitText(prefs.surveyMaxVrms)
+        requireFix = prefs.surveyRequireFix
+        antennaHeight = prefs.antennaHeight.toString()
+    }
+
+    /** Qué está mal en los ajustes de medición, o null si se pueden usar. */
+    fun settingsError(): String? {
+        val h = parseNum(antennaHeight)
+        fun badLimit(t: String) = t.isNotBlank() && (parseNum(t) ?: -1.0) <= 0.0
+        return when {
+            h == null -> "Ingresá la altura del pole (0 si ya está configurada en el receptor)"
+            h !in 0.0..20.0 -> "La altura del pole debe estar entre 0 y 20 m"
+            badLimit(maxHrms) -> "HRMS máx inválido (vacío = sin filtro)"
+            badLimit(maxVrms) -> "VRMS máx inválido (vacío = sin filtro)"
+            else -> null
+        }
+    }
+
     fun saveSettings() {
         prefs.surveyEpochs = epochs
         prefs.surveyByTime = byTime
         prefs.surveySeconds = seconds
-        parseNum(maxHrms)?.let { prefs.surveyMaxHrms = it.toFloat() }
-        parseNum(maxVrms)?.let { prefs.surveyMaxVrms = it.toFloat() }
+        prefs.surveyMaxHrms = parseNum(maxHrms)?.toFloat() ?: 0f
+        prefs.surveyMaxVrms = parseNum(maxVrms)?.toFloat() ?: 0f
         prefs.surveyRequireFix = requireFix
         parseNum(antennaHeight)?.let { prefs.antennaHeight = it.toFloat() }
     }
@@ -167,6 +193,8 @@ class SurveyViewModel(app: Application) : AndroidViewModel(app) {
     private fun rejectReason(e: Epoch, hMax: Double?, vMax: Double?): String? = when {
         requireFix && e.solution != SolutionType.FIX -> "solución ${e.solution.label}"
         !requireFix && e.solution.rank < SolutionType.SINGLE.rank -> "sin solución"
+        (hMax != null && e.hrms == null) || (vMax != null && e.vrms == null) ->
+            "sin HRMS/VRMS: activá GST en el receptor o dejá vacíos los filtros"
         hMax != null && e.hrms != null && e.hrms > hMax -> "HRMS ${e.hrms.f(3)} > ${hMax.f(3)}"
         vMax != null && e.vrms != null && e.vrms > vMax -> "VRMS ${e.vrms.f(3)} > ${vMax.f(3)}"
         else -> null
@@ -183,6 +211,7 @@ class SurveyViewModel(app: Application) : AndroidViewModel(app) {
         val pointName = name.trim()
         val pointKind = kind
         if (pointName.isEmpty()) { message = "Ingresá un nombre"; return }
+        settingsError()?.let { message = it; return }
         saveSettings()
         val n = epochs.coerceAtLeast(1)
         val byTime = byTime
@@ -190,7 +219,7 @@ class SurveyViewModel(app: Application) : AndroidViewModel(app) {
         val target = if (byTime) secs else n
         val hMax = parseNum(maxHrms)
         val vMax = parseNum(maxVrms)
-        val antH = parseNum(antennaHeight) ?: 0.0
+        val antH = parseNum(antennaHeight) ?: return
         message = null
 
         job = viewModelScope.launch {
@@ -219,10 +248,11 @@ class SurveyViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     .toList()
             }
+            val why = progress?.lastReason?.let { " Último rechazo: $it." }.orEmpty()
             progress = null
             if (list == null || list.isEmpty() || (!byTime && list.size < n)) {
-                message = if (byTime) "Tiempo agotado: $accepted épocas válidas ($rejected rechazadas)."
-                else "Tiempo agotado: $accepted de $n épocas válidas ($rejected rechazadas)."
+                message = if (byTime) "Tiempo agotado: $accepted épocas válidas ($rejected rechazadas).$why"
+                else "Tiempo agotado: $accepted de $n épocas válidas ($rejected rechazadas).$why"
                 return@launch
             }
             val pt = average(list, antH, p, pointName, pointKind)
@@ -335,7 +365,7 @@ fun SurveyScreen(
                 modifier = Modifier.fillMaxSize(),
                 points = all.map { it.toMapPoint() },
                 me = s.toMapMe(),
-                fitKey = p.id to all.size,
+                fitKey = p.id to all.isEmpty(),
                 onPointTap = { id -> tappedId = id; panelOpen = false },
             )
 
@@ -479,7 +509,7 @@ fun SurveyScreen(
                         Column(Modifier.weight(1f)) {
                             Text("Nuevo punto", style = MaterialTheme.typography.titleMedium)
                             val xy = if (s.lat != null && s.lon != null) p.crs().projection.forward(s.lat!!, s.lon!!) else null
-                            val h = s.altitudeMsl?.minus(parseNum(vm.antennaHeight) ?: 0.0)
+                            val h = parseNum(vm.antennaHeight)?.let { s.altitudeMsl?.minus(it) }
                             Text(
                                 "E ${(xy?.east).f(3)}  N ${(xy?.north).f(3)}  H ${h.f(3)}",
                                 fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 1,
@@ -543,8 +573,9 @@ fun SurveyScreen(
     }
 
     if (showSettings) {
+        val settingsError = vm.settingsError()
         AlertDialog(
-            onDismissRequest = { showSettings = false },
+            onDismissRequest = { vm.reloadSettings(); showSettings = false },
             title = { Text("Ajustes de medición") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -575,10 +606,13 @@ fun SurveyScreen(
                         Switch(checked = vm.requireFix, onCheckedChange = { vm.requireFix = it })
                         Text("  Exigir solución FIX", Modifier.weight(1f))
                     }
+                    settingsError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             },
-            confirmButton = { TextButton(onClick = { vm.saveSettings(); showSettings = false }) { Text("Guardar") } },
-            dismissButton = { TextButton(onClick = { showSettings = false }) { Text("Cancelar") } },
+            confirmButton = { TextButton(enabled = settingsError == null, onClick = { vm.saveSettings(); showSettings = false }) { Text("Guardar") } },
+            dismissButton = { TextButton(onClick = { vm.reloadSettings(); showSettings = false }) { Text("Cancelar") } },
         )
     }
 }

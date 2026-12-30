@@ -25,7 +25,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
+import com.topognss.app.gnss.SolutionType
 import com.topognss.app.ui.components.EmptyState
+import com.topognss.app.ui.components.rememberNow
 import com.topognss.app.ui.components.ScreenHeader
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -116,11 +118,16 @@ fun StakeoutScreen(onOpenProjects: () -> Unit, onBack: () -> Unit, vm: StakeoutV
     if (project == null) { NoProjectCard(onOpenProjects); return }
 
     val heading = fuseHeading(vm.headingMode, compass, s.speedMs, s.courseDeg)
+    val now = rememberNow()
     val t = target
-    val nav = t?.let { computeNav(s, it, heading.degrees, vm.prefs.antennaHeight.toDouble()) }
-    val inside = nav != null && nav.distance <= vm.tolerance
+    val nav = t?.let { computeNav(s, it, heading.degrees, vm.prefs.antennaHeight.toDouble(), now) }
+    val isFix = s.solution == SolutionType.FIX
+    val inTolerance = nav != null && nav.distance <= vm.tolerance
+    // Verde y pitido de llegada solo con FIX: con FLOAT o SINGLE la posición puede estar corrida decímetros o metros
+    val inside = inTolerance && isFix
+    var confirmRecord by remember { mutableStateOf(false) }
 
-    ProximityAlert(inside = inside, sound = vm.sound, near = nav != null && nav.distance <= vm.tolerance * 5)
+    ProximityAlert(inside = inside, sound = vm.sound, near = isFix && nav != null && nav.distance <= vm.tolerance * 5)
 
     val bg by animateColorAsState(
         if (inside) FixGreen.copy(alpha = 0.25f) else MaterialTheme.colorScheme.background,
@@ -148,7 +155,7 @@ fun StakeoutScreen(onOpenProjects: () -> Unit, onBack: () -> Unit, vm: StakeoutV
                 FilterChip(selected = vm.alignmentMode, onClick = { vm.alignmentMode = true }, label = { Text("Eje", maxLines = 1) })
             }
             if (vm.alignmentMode) {
-                AlignmentPanel(vm, points, s)
+                AlignmentPanel(vm, points, s, now)
             } else {
                 // --- Objetivo ---
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -178,6 +185,12 @@ fun StakeoutScreen(onOpenProjects: () -> Unit, onBack: () -> Unit, vm: StakeoutV
                         fontSize = 44.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace,
                         color = if (inside) FixGreen else MaterialTheme.colorScheme.onBackground,
                     )
+                    if (!isFix) {
+                        Text(
+                            if (inTolerance) "Dentro de tolerancia, pero sin FIX (${s.solution.label})" else "Sin FIX (${s.solution.label})",
+                            Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = SingleRed, fontSize = 13.sp,
+                        )
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         if (nav.forward != null && nav.right != null) {
                             BigDirection(if (nav.forward >= 0) "Avanzar" else "Retroceder", abs(nav.forward))
@@ -215,13 +228,13 @@ fun StakeoutScreen(onOpenProjects: () -> Unit, onBack: () -> Unit, vm: StakeoutV
                                 // Sin rumbo: flecha orientada al norte de pantalla (azimut absoluto)
                                 DirectionArrow(angleDeg = (nav.relativeDeg ?: nav.azimuthDeg).toFloat(), color = solutionTint(s.solution.code))
                             } else {
-                                Radar(nav, heading, vm.tolerance)
+                                Radar(nav, heading, vm.tolerance, isFix)
                             }
                         }
                     }
                     HeadingWarnings(heading, compass?.accuracy, vm.compassAvailable)
                     Button(
-                        onClick = { vm.record(nav, heading) },
+                        onClick = { if (isFix) vm.record(nav, heading) else confirmRecord = true },
                         enabled = nav != null,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).height(56.dp),
                     ) { Text("Registrar", maxLines = 1, softWrap = false) }
@@ -230,6 +243,8 @@ fun StakeoutScreen(onOpenProjects: () -> Unit, onBack: () -> Unit, vm: StakeoutV
             }
         }
     }
+
+    if (confirmRecord) NoFixDialog(s.solution.label, onDismiss = { confirmRecord = false }) { vm.record(nav, heading) }
 
     if (showSettings) StakeoutSettingsDialog(vm, onDismiss = { showSettings = false })
 
@@ -262,7 +277,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.AlignmentPanel(
     vm: StakeoutViewModel,
     points: List<com.topognss.app.data.PointEntity>,
     s: com.topognss.app.gnss.GnssState,
+    now: Long,
 ) {
+    val live = s.hasLivePosition(now)
+    val isFix = s.solution == SolutionType.FIX
+    var confirmRecord by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     val path = vm.alignmentSelected.mapNotNull { id -> points.firstOrNull { it.id == id } }
     val fix: AlignmentFix? = vm.alignmentFix(points, s)
@@ -282,7 +301,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.AlignmentPanel(
 
     when {
         path.size < 2 -> Text("Seleccioná 2 o más puntos, en orden, para definir el eje.", Modifier.padding(16.dp))
-        s.lat == null || s.lon == null -> Text("Esperando posición del receptor…", Modifier.padding(16.dp), color = SingleRed)
+        !live -> Text("Esperando posición del receptor…", Modifier.padding(16.dp), color = SingleRed)
         fix == null -> Text("Sin posición en el plano del proyecto.", Modifier.padding(16.dp), color = SingleRed)
         else -> {
             Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -298,9 +317,18 @@ private fun androidx.compose.foundation.layout.ColumnScope.AlignmentPanel(
                     Text(
                         "${abs(fix.offset).f(3)} m", fontSize = 34.sp, fontWeight = FontWeight.Black,
                         fontFamily = FontFamily.Monospace,
-                        color = if (abs(fix.offset) <= vm.tolerance) FixGreen else MaterialTheme.colorScheme.onBackground,
+                        color = if (isFix && fix.beyond == 0.0 && abs(fix.offset) <= vm.tolerance) FixGreen else MaterialTheme.colorScheme.onBackground,
                     )
                 }
+            }
+            if (fix.beyond != 0.0) {
+                Text(
+                    "Fuera del eje: ${abs(fix.beyond).f(2)} m " + if (fix.beyond < 0) "antes del inicio" else "después del final",
+                    Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = SingleRed,
+                )
+            }
+            if (!isFix) {
+                Text("Sin FIX (${s.solution.label})", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = SingleRed, fontSize = 13.sp)
             }
             Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 6.dp)) {
                 TopoMap(
@@ -313,12 +341,13 @@ private fun androidx.compose.foundation.layout.ColumnScope.AlignmentPanel(
                 )
             }
             Button(
-                onClick = { vm.recordAlignment(points, s) },
+                onClick = { if (isFix) vm.recordAlignment(points, s) else confirmRecord = true },
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).height(56.dp),
             ) { Text("Registrar", maxLines = 1, softWrap = false) }
         }
     }
     vm.message?.let { Text(it, fontSize = 12.sp) }
+    if (confirmRecord) NoFixDialog(s.solution.label, onDismiss = { confirmRecord = false }) { vm.recordAlignment(points, s) }
 
     if (picking) {
         AlertDialog(
@@ -332,6 +361,18 @@ private fun androidx.compose.foundation.layout.ColumnScope.AlignmentPanel(
             confirmButton = { TextButton(onClick = { picking = false }) { Text("Listo") } },
         )
     }
+}
+
+/** Registrar sin FIX es posible, pero nunca sin que el operador lo confirme. */
+@Composable
+private fun NoFixDialog(solution: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sin solución FIX") },
+        text = { Text("El receptor está en $solution: la posición no tiene precisión centimétrica. ¿Registrar igual?") },
+        confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text("Registrar igual") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
 }
 
 private fun distanceText(d: Double): String = when {
@@ -437,11 +478,11 @@ private fun DirectionArrow(angleDeg: Float, color: Color) {
  * mira el operador (o el norte si no hay rumbo). Escala automática por anillos.
  */
 @Composable
-private fun Radar(nav: StakeNav, heading: FusedHeading, tolerance: Double) {
+private fun Radar(nav: StakeNav, heading: FusedHeading, tolerance: Double, isFix: Boolean) {
     val onBg = MaterialTheme.colorScheme.onBackground
     val primary = MaterialTheme.colorScheme.primary
     val range = listOf(0.1, 0.25, 0.5, 1.0, 2.0, 4.0).firstOrNull { it >= nav.distance * 1.15 } ?: 4.0
-    val inside = nav.distance <= tolerance
+    val inside = isFix && nav.distance <= tolerance
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
     Canvas(Modifier.weight(1f).aspectRatio(1f)) {
         val r = min(size.width, size.height) / 2f * 0.92f

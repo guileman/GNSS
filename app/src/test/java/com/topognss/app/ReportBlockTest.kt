@@ -97,4 +97,14 @@ class ReportBlockTest {
         assertEquals(100.0, niceScaleLength(100.0), 1e-9)
         assertEquals(0.2, niceScaleLength(0.3), 1e-9)
     }
+
+    @Test fun stakeoutRowKeepsResidualsWithoutHeight() {
+        val note = "Replanteo de P1: dN=0.010 dE=-0.005 dist=0.011 dH=— rumbo=COMPASS"
+        val row = com.topognss.app.report.parseStakeoutRow(pt(1, "P1_R", 0.0, 0.0, null).copy(note = note))
+        assertEquals("P1", row.targetName)
+        assertEquals(0.010, row.dNorth!!, 1e-9)
+        assertEquals(-0.005, row.dEast!!, 1e-9)
+        assertEquals(0.011, row.distance!!, 1e-9)
+        assertEquals(null, row.cutFill)
+    }
 }

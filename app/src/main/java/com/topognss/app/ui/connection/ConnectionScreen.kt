@@ -305,6 +305,20 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
         GnssService.start(topo)
     }
 
+    var manualHost by mutableStateOf(prefs.lastHost)
+    var manualPort by mutableStateOf(prefs.lastPort.toString())
+
+    /** Receptor en otra red (un router, o la zona Wi-Fi del propio teléfono): se conecta a la IP indicada. */
+    fun connectManual(host: String, port: Int) {
+        stopScan()
+        message = null
+        prefs.lastMode = "WIFI"
+        prefs.lastHost = host
+        prefs.lastPort = port
+        topo.gnss.connect(TcpClientTransport(host, port, cm, manualHost = true))
+        GnssService.start(topo)
+    }
+
     fun disconnect() {
         topo.gnss.disconnect()
         GnssService.stop(topo)
@@ -324,6 +338,7 @@ fun ConnectionScreen(onOpenSettings: () -> Unit, vm: ConnectionViewModel = viewM
     val wifi by vm.wifi.collectAsState()
     var details by rememberSaveable { mutableStateOf(false) }
     var showHelp by rememberSaveable { mutableStateOf(false) }
+    var showManual by rememberSaveable { mutableStateOf(false) }
     val connected = s.connection == ConnectionStatus.CONNECTED || s.connection == ConnectionStatus.CONNECTING ||
         s.connection == ConnectionStatus.ERROR
 
@@ -496,10 +511,48 @@ fun ConnectionScreen(onOpenSettings: () -> Unit, vm: ConnectionViewModel = viewM
             vm.message?.let {
                 Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
+            TextButton(onClick = { showManual = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("Conectar por IP")
+            }
             TextButton(onClick = { showHelp = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Text("¿No encuentra el Reach?")
             }
         }
+    }
+
+    if (showManual) {
+        val host = vm.manualHost.trim()
+        val port = vm.manualPort.trim().toIntOrNull()?.takeIf { it in 1..65535 }
+        AlertDialog(
+            onDismissRequest = { showManual = false },
+            title = { Text("Conectar por IP") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Para cuando el receptor usa la zona Wi-Fi de este teléfono (NTRIP) o están en el mismo router. " +
+                            "La IP del receptor figura en Emlid Flow; la salida de posición debe ser TCP, rol servidor.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        vm.manualHost, { vm.manualHost = it }, label = { Text("IP del receptor", maxLines = 1) },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    )
+                    OutlinedTextField(
+                        vm.manualPort, { vm.manualPort = it }, label = { Text("Puerto", maxLines = 1) },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(), isError = port == null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = host.isNotEmpty() && port != null,
+                    onClick = { showManual = false; vm.connectManual(host, port!!) },
+                ) { Text("Conectar") }
+            },
+            dismissButton = { TextButton(onClick = { showManual = false }) { Text("Cancelar") } },
+        )
     }
 
     if (showHelp) {
@@ -517,6 +570,10 @@ fun ConnectionScreen(onOpenSettings: () -> Unit, vm: ConnectionViewModel = viewM
                     TextButton(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) } }) {
                         Text("Abrir ajustes de Wi-Fi", maxLines = 1)
                     }
+                    Text(
+                        "Si el receptor usa la zona Wi-Fi de este teléfono, no aparece en la lista: usá «Conectar por IP».",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     Text("Por Bluetooth", style = MaterialTheme.typography.titleSmall)
                     Text(
                         "Activá el Bluetooth del receptor desde Emlid Flow, tocá Actualizar y luego el receptor para emparejarlo.",
